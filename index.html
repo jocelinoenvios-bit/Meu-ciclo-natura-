@@ -151,7 +151,12 @@
 
   <!-- TELA: META / DASHBOARD -->
   <section id="tela-meta">
-    <div class="card">
+    <div class="row-2">
+      <button type="button" class="btn-salvar" id="btn-acao-novo-cliente">🧾 Novo cliente</button>
+      <button type="button" class="btn-salvar" id="btn-acao-venda-rapida" style="background:var(--teal)">⚡ Venda rápida</button>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
       <div class="meta-label">Pontos no ciclo atual</div>
       <div class="meta-pontos" id="meta-pontos-valor">0 / 80</div>
       <div class="meta-sub" id="meta-ciclo-datas">—</div>
@@ -251,9 +256,12 @@
   <section id="tela-venda-form" class="hidden">
     <button type="button" class="btn-voltar" id="btn-voltar-venda">‹ Voltar</button>
     <div class="card">
-      <div class="item-nome" id="venda-produto-nome">—</div>
-      <div class="item-sub" id="venda-produto-sub">—</div>
-      <form id="form-venda" style="margin-top:14px;">
+      <form id="form-venda">
+        <div>
+          <label>Produto</label>
+          <select id="v-produto"></select>
+          <div class="item-sub" id="venda-produto-sub" style="margin-top:6px;">—</div>
+        </div>
         <div class="toggle-tipo">
           <button type="button" data-tipo="avista" id="btn-tipo-avista">À vista</button>
           <button type="button" data-tipo="fiado" id="btn-tipo-fiado">Fiado</button>
@@ -913,8 +921,7 @@ document.getElementById("form-produto").addEventListener("submit", (e)=>{
 /* =====================================================================
    10. RENDERIZAÇÃO: FORM DE VENDA
    ===================================================================== */
-let vendaContexto = { produtoId: null, clienteFixo: null };
-let proximoClienteParaVenda = null;
+let vendaContexto = { clienteFixo: null, origemTela: "estoque" };
 
 function popularSelectClientes(selectId, selecionadoId){
   const select = document.getElementById(selectId);
@@ -922,32 +929,40 @@ function popularSelectClientes(selectId, selecionadoId){
   if(selecionadoId) select.value = selecionadoId;
 }
 
-function abrirVenda(produtoId, clienteFixoId){
-  const p = estado.produtos.find(p=>p.id===produtoId);
-  if(!p) return;
-  if(!clienteFixoId && proximoClienteParaVenda){
-    clienteFixoId = proximoClienteParaVenda;
-    proximoClienteParaVenda = null;
+function popularSelectProdutos(selecionadoId){
+  const select = document.getElementById("v-produto");
+  const disponiveis = estado.produtos.filter(p=>p.estoque>0);
+  select.innerHTML = disponiveis.map(p=>`<option value="${p.id}">${p.nome} (estoque: ${p.estoque})</option>`).join("");
+  if(selecionadoId && disponiveis.some(p=>p.id===selecionadoId)) select.value = selecionadoId;
+}
+
+// Abre a tela de venda. produtoId é opcional (usado pela Venda rápida, que deixa a consultora escolher o produto na hora).
+function abrirTelaVenda(produtoId, clienteFixoId, origemTela){
+  if(!estado.produtos.some(p=>p.estoque>0)){
+    alert("Não há produtos com estoque disponível para vender.");
+    return;
   }
-  vendaContexto = { produtoId, clienteFixo: clienteFixoId || null };
-  document.getElementById("venda-produto-nome").textContent = p.nome;
-  document.getElementById("venda-produto-sub").textContent = `Estoque disponível: ${p.estoque} un. · ${formatarMoeda(p.precoVenda)}/un. · ${p.pontosUnit} pts/un.`;
+  vendaContexto = { clienteFixo: clienteFixoId || null, origemTela: origemTela || "estoque" };
   document.getElementById("form-venda").reset();
   document.getElementById("v-data").valueAsDate = new Date();
-  document.getElementById("v-quantidade").max = p.estoque;
-  document.getElementById("v-quantidade").value = 1;
+  popularSelectProdutos(produtoId);
 
   if(!estado.clientes.length){
-    document.getElementById("wrap-cliente-venda").querySelector("select").innerHTML = "";
+    document.getElementById("v-cliente").innerHTML = "";
   } else {
     popularSelectClientes("v-cliente", clienteFixoId);
   }
   selecionarTipoVenda(clienteFixoId ? "fiado" : "avista");
-  atualizarPreviewVenda();
+  atualizarProdutoSelecionado();
   irPara("venda-form");
 }
+function abrirVenda(produtoId){ abrirTelaVenda(produtoId, null, "estoque"); }
+document.getElementById("v-produto").addEventListener("change", atualizarProdutoSelecionado);
 document.getElementById("btn-voltar-venda").addEventListener("click", ()=>{
-  irPara(vendaContexto.clienteFixo ? "cliente-detalhe" : "estoque");
+  irPara(vendaContexto.clienteFixo ? "cliente-detalhe" : vendaContexto.origemTela);
+});
+document.getElementById("btn-acao-venda-rapida").addEventListener("click", ()=>{
+  abrirTelaVenda(null, null, "meta");
 });
 
 let tipoVendaSelecionado = "avista";
@@ -959,17 +974,25 @@ function selecionarTipoVenda(tipo){
 }
 document.getElementById("btn-tipo-avista").addEventListener("click", ()=>selecionarTipoVenda("avista"));
 document.getElementById("btn-tipo-fiado").addEventListener("click", ()=>selecionarTipoVenda("fiado"));
-document.getElementById("link-novo-cliente-venda").addEventListener("click", ()=>{
-  editandoClienteId = null;
-  origemFormCliente = "venda";
-  document.getElementById("form-cliente").reset();
-  document.getElementById("c-limite").value = 0;
-  irPara("cliente-form");
-});
+document.getElementById("link-novo-cliente-venda").addEventListener("click", ()=> abrirNovoCliente("venda"));
 
 ["v-quantidade"].forEach(id=> document.getElementById(id).addEventListener("input", atualizarPreviewVenda));
+
+function produtoSelecionadoVenda(){
+  return estado.produtos.find(p=>p.id===document.getElementById("v-produto").value);
+}
+
+function atualizarProdutoSelecionado(){
+  const p = produtoSelecionadoVenda();
+  if(!p) return;
+  document.getElementById("venda-produto-sub").textContent = `Estoque disponível: ${p.estoque} un. · ${formatarMoeda(p.precoVenda)}/un. · ${p.pontosUnit} pts/un.`;
+  document.getElementById("v-quantidade").max = p.estoque;
+  document.getElementById("v-quantidade").value = 1;
+  atualizarPreviewVenda();
+}
+
 function atualizarPreviewVenda(){
-  const p = estado.produtos.find(p=>p.id===vendaContexto.produtoId);
+  const p = produtoSelecionadoVenda();
   if(!p) return;
   const qtd = parseInt(document.getElementById("v-quantidade").value,10) || 0;
   document.getElementById("v-valor-total").value = (qtd * p.precoVenda).toFixed(2);
@@ -979,7 +1002,7 @@ function atualizarPreviewVenda(){
 
 document.getElementById("form-venda").addEventListener("submit", (e)=>{
   e.preventDefault();
-  const p = estado.produtos.find(p=>p.id===vendaContexto.produtoId);
+  const p = produtoSelecionadoVenda();
   if(!p) return;
   const quantidade = parseInt(document.getElementById("v-quantidade").value,10);
   if(quantidade > p.estoque){
@@ -1016,8 +1039,11 @@ document.getElementById("form-venda").addEventListener("submit", (e)=>{
     pagamentos: tipo==="avista" ? [{data, valor: valorTotal}] : []
   });
   salvarDados();
-  irPara(tipo==="fiado" && clienteId ? "cliente-detalhe" : "estoque");
-  if(tipo==="fiado" && clienteId) abrirDetalheCliente(clienteId);
+  if(tipo==="fiado" && clienteId){
+    abrirDetalheCliente(clienteId);
+  } else {
+    irPara(vendaContexto.origemTela);
+  }
 });
 
 /* =====================================================================
@@ -1050,17 +1076,20 @@ function renderizarFiado(){
 }
 
 let editandoClienteId = null;
-let origemFormCliente = "lista"; // "lista" | "detalhe" | "venda"
-document.getElementById("btn-novo-cliente").addEventListener("click", ()=>{
+let origemFormCliente = "lista"; // "lista" | "detalhe" | "venda" | "meta"
+function abrirNovoCliente(origem){
   editandoClienteId = null;
-  origemFormCliente = "lista";
+  origemFormCliente = origem;
   document.getElementById("form-cliente").reset();
   document.getElementById("c-limite").value = 0;
   irPara("cliente-form");
-});
+}
+document.getElementById("btn-novo-cliente").addEventListener("click", ()=> abrirNovoCliente("lista"));
+document.getElementById("btn-acao-novo-cliente").addEventListener("click", ()=> abrirNovoCliente("meta"));
 document.getElementById("btn-voltar-cliente").addEventListener("click", ()=>{
   if(origemFormCliente==="venda") irPara("venda-form");
   else if(origemFormCliente==="detalhe") irPara("cliente-detalhe");
+  else if(origemFormCliente==="meta") irPara("meta");
   else irPara("fiado");
 });
 
@@ -1084,6 +1113,8 @@ document.getElementById("form-cliente").addEventListener("submit", (e)=>{
     selecionarTipoVenda("fiado");
   } else if(origemFormCliente === "detalhe" || editandoClienteId){
     abrirDetalheCliente(novoId);
+  } else if(origemFormCliente === "meta"){
+    irPara("meta");
   } else {
     irPara("fiado");
   }
@@ -1098,6 +1129,10 @@ function abrirDetalheCliente(clienteId){
   clienteDetalheAtual = clienteId;
   irPara("cliente-detalhe");
 }
+document.getElementById("btn-voltar-detalhe").addEventListener("click", ()=>{
+  clienteDetalheAtual = null;
+  irPara("fiado");
+});
 
 function renderizarDetalheCliente(){
   if(!clienteDetalheAtual) return;
@@ -1143,13 +1178,7 @@ function renderizarDetalheCliente(){
 }
 
 document.getElementById("btn-nova-venda-cliente").addEventListener("click", ()=>{
-  if(!estado.produtos.some(p=>p.estoque>0)){
-    alert("Não há produtos com estoque disponível para vender.");
-    return;
-  }
-  proximoClienteParaVenda = clienteDetalheAtual;
-  alert("Escolha o produto na aba Estoque e toque em Vender — este cliente já estará pré-selecionado.");
-  irPara("estoque");
+  abrirTelaVenda(null, clienteDetalheAtual, "cliente-detalhe");
 });
 document.getElementById("btn-editar-cliente").addEventListener("click", ()=>{
   const c = estado.clientes.find(c=>c.id===clienteDetalheAtual);
